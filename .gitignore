@@ -1,0 +1,17 @@
+﻿# Minecraft dev runtime (worlds, logs, screenshots, assets)
+mindstate/run/
+mindstate/build/
+mindstate/.gradle/
+
+# Decompiled / extracted reference sources (not part of the mod)
+_api/
+_api2/
+_apix/
+
+# IDE / OS / logs
+.idea/
+*.iml
+*.log
+*.class
+Thumbs.db
+desktop.ini
