@@ -790,4 +790,18 @@ Piru 编辑器团队、公开同行评议文献、dose.wiki、substance.wiki、P
 
 ---
 
+## 24. 版本与备份
+
+- **仓库位置**：`E:\MInecraft Mods Create`（整个工作区一个 git 仓库）。
+- **备份节奏**：每次对 mod 的改动完成、构建通过后立即提交一次，提交信息写清"改了什么"；重要节点打 tag（如 `v0.5.2`）。
+- **入库范围**：`mindstate/` 源码与资源、`DESIGN.md`、`GAD_PLAN.md`、启动与备份脚本。
+- **不入库**：`mindstate/run/`（测试世界、日志、截图）、`mindstate/build/`、`mindstate/.gradle/`、`_api*/`（反编译参考资料）。
+- **世界存档**：属于运行时数据，git 不管；需要时单独复制 `mindstate/run/saves/`。
+- **常用命令**（Git 2.56+）：
+  - 备份：`git add -A && git commit -m "说明"`，或双击根目录 `backup.bat`
+  - 打标签：`git tag -a v0.6 -m "说明"`
+  - 回退：`git checkout v0.5.2 -- .`（只回退文件）或 `git reset --hard v0.5.2`（连历史指针一起回退）
+
+---
+
 *本文档为构思稿，所有药理数据进入实现前必须按 §23 的规则对照 A 级来源复核。*
