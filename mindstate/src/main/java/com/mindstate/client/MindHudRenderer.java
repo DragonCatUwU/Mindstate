@@ -7,6 +7,7 @@ import com.mindstate.disease.DiseasePhase;
 import com.mindstate.symptom.Symptom;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -105,18 +106,22 @@ public final class MindHudRenderer {
         }
     }
 
-    /** 首行上方的病情徽标；未患病时不占位。 */
+    /** 首行上方的病情徽标；每病一行，未患病时不占位。 */
     private static void renderDiseaseBadge(GuiGraphics graphics, Minecraft minecraft, int x, int baseY) {
-        DiseasePhase phase = ClientMind.diseasePhase();
-        if (phase == null || phase == DiseasePhase.SUSCEPTIBLE) {
-            return;
+        int index = 0;
+        for (Map.Entry<DiseaseId, ClientMind.ClientDisease> entry : ClientMind.diseases().entrySet()) {
+            ClientMind.ClientDisease disease = entry.getValue();
+            if (disease.phase() == DiseasePhase.SUSCEPTIBLE) {
+                continue;
+            }
+            Component badge = Component.translatable("hud.mindstate.badge",
+                    Component.translatable(entry.getKey().translationKey()),
+                    Component.literal(Math.round(disease.load()) + "%"),
+                    Component.translatable(disease.phase().translationKey()));
+            int y = baseY - (index + 1) * 10 - 2;
+            graphics.drawString(minecraft.font, badge, x, y, diseaseColor(disease.phase()), true);
+            index++;
         }
-        Component badge = Component.translatable("hud.mindstate.badge",
-                Component.translatable(DiseaseId.GAD.translationKey()),
-                Component.literal(Math.round(ClientMind.diseaseLoad()) + "%"),
-                Component.translatable(phase.translationKey()));
-        graphics.drawString(minecraft.font, badge, x, baseY - ROW_HEIGHT - 2,
-                diseaseColor(phase), true);
     }
 
     private static void renderRow(GuiGraphics graphics, Minecraft minecraft, MindAttribute attribute, int x, int y) {
@@ -153,17 +158,24 @@ public final class MindHudRenderer {
                 .append(Component.literal("  " + percent + "%")
                         .withStyle(attribute.inHealthyBand(value) ? ChatFormatting.GRAY : ChatFormatting.RED)));
 
-        DiseasePhase phase = ClientMind.diseasePhase();
-        if (phase != null && phase != DiseasePhase.SUSCEPTIBLE) {
-            lines.add(Component.translatable("hud.mindstate.disease").withStyle(ChatFormatting.GOLD));
+        boolean anyDisease = false;
+        for (Map.Entry<DiseaseId, ClientMind.ClientDisease> entry : ClientMind.diseases().entrySet()) {
+            ClientMind.ClientDisease disease = entry.getValue();
+            if (disease.phase() == DiseasePhase.SUSCEPTIBLE) {
+                continue;
+            }
+            if (!anyDisease) {
+                lines.add(Component.translatable("hud.mindstate.disease").withStyle(ChatFormatting.GOLD));
+                anyDisease = true;
+            }
             lines.add(Component.translatable("hud.mindstate.disease_line",
-                            Component.translatable(DiseaseId.GAD.translationKey()),
-                            Component.literal(Math.round(ClientMind.diseaseLoad()) + "%"),
-                            Component.translatable(phase.translationKey()))
-                    .withStyle(diseaseFormatting(phase)));
-            lines.add(Component.translatable(ClientMind.diseaseDiagnosed()
+                            Component.translatable(entry.getKey().translationKey()),
+                            Component.literal(Math.round(disease.load()) + "%"),
+                            Component.translatable(disease.phase().translationKey()))
+                    .withStyle(diseaseFormatting(disease.phase())));
+            lines.add(Component.translatable(disease.diagnosed()
                             ? "hud.mindstate.diagnosed" : "hud.mindstate.undiagnosed")
-                    .withStyle(ClientMind.diseaseDiagnosed() ? ChatFormatting.GREEN : ChatFormatting.GRAY));
+                    .withStyle(disease.diagnosed() ? ChatFormatting.GREEN : ChatFormatting.GRAY));
         }
 
         if (!shiftDown) {

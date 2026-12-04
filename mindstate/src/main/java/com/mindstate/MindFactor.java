@@ -22,7 +22,8 @@ public enum MindFactor {
     SLEPT_WELL("factor.mindstate.slept_well", MindAttribute.MOOD, true, MindAttribute.ENERGY, true),
     PET_NEARBY("factor.mindstate.pet_nearby", MindAttribute.ANXIETY, false),
     NO_HOSTILE("factor.mindstate.no_hostile", MindAttribute.ANXIETY, false),
-    KILLED_HOSTILE("factor.mindstate.killed_hostile", MindAttribute.ANXIETY, false);
+    KILLED_HOSTILE("factor.mindstate.killed_hostile", MindAttribute.ANXIETY, false),
+    SEDENTARY("factor.mindstate.sedentary", MindAttribute.MOOD, false, MindAttribute.ENERGY, false);
 
     private final String translationKey;
     private final Map<MindAttribute, Boolean> directions = new EnumMap<>(MindAttribute.class);

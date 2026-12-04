@@ -8,6 +8,8 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mindstate.disease.DiseaseId;
+import com.mindstate.disease.DiseasePhase;
+import com.mindstate.disease.DiseaseProfile;
 import com.mindstate.disease.DiseaseState;
 import com.mindstate.disease.DiseaseTicker;
 import java.util.Arrays;
@@ -23,7 +25,8 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 /**
  * 调试命令：/mindstate get|set 以及病情模拟 status|diagnose|treat|reset|dayskip。
  *
- * <p>医生诊断与疗程都先用命令模拟（用户拍板的口径），等医生 NPC/量表 GUI 做好后再替换。
+ * <p>疾病一律用 id 参数（gad / mdd）选择，新增疾病不需要再改命令结构。
+ * 医生诊断与疗程都先用命令模拟（用户拍板的口径），等医生 NPC/量表 GUI 做好后再替换。
  */
 public final class MindCommands {
     private static final SimpleCommandExceptionType UNKNOWN_ATTRIBUTE =
@@ -48,18 +51,34 @@ public final class MindCommands {
                                                 FloatArgumentType.getFloat(context, "value"))))))
                 .then(Commands.literal("status").executes(MindCommands::status))
                 .then(Commands.literal("diagnose")
-                        .then(Commands.literal("gad").executes(MindCommands::diagnoseGad)))
+                        .then(diseaseArgument()
+                                .executes(context -> diagnose(context, disease(context)))))
                 .then(Commands.literal("treat")
-                        .then(Commands.literal("gad")
+                        .then(diseaseArgument()
                                 .then(Commands.argument("days", IntegerArgumentType.integer(1, 90))
-                                        .executes(context -> treatGad(context,
+                                        .executes(context -> treat(context, disease(context),
                                                 IntegerArgumentType.getInteger(context, "days"))))))
                 .then(Commands.literal("reset")
-                        .then(Commands.literal("gad").executes(MindCommands::resetGad)))
+                        .then(diseaseArgument()
+                                .executes(context -> reset(context, disease(context)))))
                 .then(Commands.literal("dayskip")
                         .then(Commands.argument("days", IntegerArgumentType.integer(1, 3650))
                                 .executes(context -> dayskip(context,
                                         IntegerArgumentType.getInteger(context, "days"))))));
+    }
+
+    private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, String> diseaseArgument() {
+        return Commands.argument("disease", StringArgumentType.word())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                        Arrays.stream(DiseaseId.values()).map(DiseaseId::id).toList(), builder));
+    }
+
+    private static DiseaseId disease(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        DiseaseId id = DiseaseId.byId(StringArgumentType.getString(context, "disease"));
+        if (id == null) {
+            throw UNKNOWN_DISEASE.create();
+        }
+        return id;
     }
 
     private static int get(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
@@ -97,61 +116,66 @@ public final class MindCommands {
     }
 
     private static int sendDiseaseStatus(CommandContext<CommandSourceStack> context, ServerPlayer player) {
-        DiseaseState state = DiseaseTicker.state(player);
-        Component phase = Component.translatable(state.phase().translationKey())
-                .withStyle(phaseFormatting(state));
-        Component diagnosed = Component.translatable(
-                state.diagnosed() ? "hud.mindstate.diagnosed" : "hud.mindstate.undiagnosed")
-                .withStyle(state.diagnosed() ? ChatFormatting.GREEN : ChatFormatting.GRAY);
-        Component load = Component.literal(Math.round(state.load()) + "%")
-                .withStyle(state.load() >= DiseaseTicker.ACUTE_THRESHOLD
-                        ? ChatFormatting.RED : ChatFormatting.AQUA);
-        context.getSource().sendSuccess(() -> Component.translatable("command.mindstate.status",
-                Component.translatable(DiseaseId.GAD.translationKey()),
-                load, phase, diagnosed), false);
-        Component progress = Component.translatable("command.mindstate.status.diagnosis",
-                        Component.literal(Integer.toString(state.highLoadDays())),
-                        Component.literal(Integer.toString(DiseaseTicker.DIAGNOSIS_DAYS)))
-                .withStyle(ChatFormatting.GRAY);
-        context.getSource().sendSuccess(() -> progress, false);
+        for (DiseaseProfile profile : DiseaseProfile.ALL) {
+            DiseaseState state = DiseaseTicker.state(player, profile.id());
+            Component phase = Component.translatable(state.phase().translationKey())
+                    .withStyle(phaseFormatting(state));
+            Component diagnosed = Component.translatable(
+                            state.diagnosed() ? "hud.mindstate.diagnosed" : "hud.mindstate.undiagnosed")
+                    .withStyle(state.diagnosed() ? ChatFormatting.GREEN : ChatFormatting.GRAY);
+            Component load = Component.literal(Math.round(state.load()) + "%")
+                    .withStyle(state.load() >= DiseaseTicker.ACUTE_THRESHOLD
+                            ? ChatFormatting.RED : ChatFormatting.AQUA);
+            context.getSource().sendSuccess(() -> Component.translatable("command.mindstate.status",
+                    Component.translatable(profile.id().translationKey()),
+                    load, phase, diagnosed), false);
+            Component progress = Component.translatable("command.mindstate.status.diagnosis",
+                            Component.literal(Integer.toString(state.gateDays())),
+                            Component.literal(Integer.toString(DiseaseTicker.DIAGNOSIS_DAYS)))
+                    .withStyle(ChatFormatting.GRAY);
+            context.getSource().sendSuccess(() -> progress, false);
+        }
         return 1;
     }
 
-    private static int diagnoseGad(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+    private static int diagnose(CommandContext<CommandSourceStack> context, DiseaseId id)
+            throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
-        DiseaseTicker.diagnose(player);
-        MindNetwork.sendDisease(player, DiseaseTicker.state(player));
-        context.getSource().sendSuccess(() -> Component.translatable("command.mindstate.diagnose"), false);
+        DiseaseTicker.diagnose(player, id);
+        MindNetwork.sendDiseases(player);
+        context.getSource().sendSuccess(() -> Component.translatable("command.mindstate.diagnose",
+                Component.translatable(id.translationKey())), false);
         return 1;
     }
 
-    private static int treatGad(CommandContext<CommandSourceStack> context, int days) throws CommandSyntaxException {
+    private static int treat(CommandContext<CommandSourceStack> context, DiseaseId id, int days)
+            throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
-        DiseaseTicker.treat(player, days);
-        DiseaseState state = DiseaseTicker.state(player);
-        MindNetwork.sendDisease(player, state);
+        DiseaseTicker.treat(player, id, days);
+        DiseaseState state = DiseaseTicker.state(player, id);
+        MindNetwork.sendDiseases(player);
         context.getSource().sendSuccess(() -> Component.translatable("command.mindstate.treat",
                 Component.literal(Integer.toString(days)),
                 Component.literal(Math.round(state.load()) + "%").withStyle(ChatFormatting.AQUA)), false);
         return 1;
     }
 
-    private static int resetGad(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+    private static int reset(CommandContext<CommandSourceStack> context, DiseaseId id)
+            throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
-        DiseaseTicker.reset(player);
-        MindNetwork.sendDisease(player, DiseaseTicker.state(player));
-        context.getSource().sendSuccess(() -> Component.translatable("command.mindstate.reset"), false);
+        DiseaseTicker.reset(player, id);
+        MindNetwork.sendDiseases(player);
+        context.getSource().sendSuccess(() -> Component.translatable("command.mindstate.reset",
+                Component.translatable(id.translationKey())), false);
         return 1;
     }
 
     private static int dayskip(CommandContext<CommandSourceStack> context, int days) throws CommandSyntaxException {
         ServerPlayer player = context.getSource().getPlayerOrException();
         DiseaseTicker.skipDays(player, days);
-        DiseaseState state = DiseaseTicker.state(player);
-        MindNetwork.sendDisease(player, state);
+        MindNetwork.sendDiseases(player);
         context.getSource().sendSuccess(() -> Component.translatable("command.mindstate.dayskip",
-                Component.literal(Integer.toString(days)),
-                Component.translatable(state.phase().translationKey()).withStyle(phaseFormatting(state))), false);
+                Component.literal(Integer.toString(days))), false);
         return 1;
     }
 

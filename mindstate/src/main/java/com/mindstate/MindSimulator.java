@@ -3,6 +3,10 @@ package com.mindstate;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import com.mindstate.disease.DiseaseId;
+import com.mindstate.disease.DiseaseTicker;
+import com.mindstate.symptom.Symptom;
+import com.mindstate.symptom.SymptomManager;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.animal.Cat;
@@ -82,6 +86,23 @@ public final class MindSimulator {
     private static final float KILL_RELIEF_CAP = 20.0F;
     private static final long KILL_WINDOW_TICKS = 6000L;
 
+    // ---- 抑郁（MDD）行为：收益减半、久坐恶化、行为激活 ----
+    /** 抑郁负荷达到前驱期即开始施加行为影响。 */
+    private static final float MDD_ACTIVE_THRESHOLD = 30.0F;
+    /** 活动（进食/战斗）带来的心境与精力收益在抑郁时打对折。 */
+    private static final float MDD_ACTIVITY_PENALTY = 0.5F;
+    /** 快感缺失时，进食的满足感再打对折。 */
+    private static final float ANHEDONIA_PENALTY = 0.5F;
+    /** 连续静止多少秒开始扣心境/精力。 */
+    private static final int SEDENTARY_SECONDS = 180;
+    private static final float SEDENTARY_MOOD = 0.005F;
+    private static final float SEDENTARY_ENERGY = 0.005F;
+    /** 累计多少秒建设性行为（移动/采掘/战斗）给一次行为激活奖励。 */
+    private static final int ACTIVITY_REWARD_SECONDS = 300;
+    private static final float ACTIVITY_REWARD_MOOD = 2.0F;
+    /** 行为激活每日奖励上限次数。 */
+    private static final int ACTIVITY_REWARD_CAP = 3;
+
     // ---- 因素显示的近期行为窗口（tick） ----
     private static final long RECENT_ACTION_WINDOW = 100L;
     private static final long SLEPT_WELL_WINDOW = 1200L;
@@ -91,6 +112,16 @@ public final class MindSimulator {
     private static final Map<UUID, KillWindow> KILLS = new ConcurrentHashMap<>();
 
     private record KillWindow(long start, float used) {}
+
+    /** 抑郁行为追踪：上次位置、连续静止秒数、连续活动秒数、当日已发奖励。 */
+    private record Activity(double lastX, double lastZ, boolean initialized, int sedentarySeconds,
+                            int activeSeconds, int rewardsToday, long rewardDay) {
+        static Activity create(ServerPlayer player) {
+            return new Activity(player.getX(), player.getZ(), true, 0, 0, 0, -1L);
+        }
+    }
+
+    private static final Map<UUID, Activity> ACTIVITY = new ConcurrentHashMap<>();
 
     private record Recent(long attack, long mine, long hurt, long wake, long kill) {
         static Recent empty() {
@@ -193,6 +224,37 @@ public final class MindSimulator {
         }
         dMood += (0.0F - mood) * MOOD_REGRESSION;
 
+        // 抑郁的行为影响：久坐恶化 + 行为激活奖励（活动收益减半在事件入口处理）。
+        if (isMddActive(player)) {
+            UUID uuid = player.getUUID();
+            Activity activity = ACTIVITY.getOrDefault(uuid, Activity.create(player));
+            long now = player.level().getGameTime();
+            long day = now / 24000L;
+            Recent recent = RECENT.getOrDefault(uuid, Recent.empty());
+
+            double dx = player.getX() - activity.lastX();
+            double dz = player.getZ() - activity.lastZ();
+            boolean moved = activity.initialized() && dx * dx + dz * dz > 0.09;
+            int sedentary = moved ? 0 : activity.sedentarySeconds() + 1;
+            if (sedentary >= SEDENTARY_SECONDS) {
+                dMood -= SEDENTARY_MOOD;
+                dEnergy -= SEDENTARY_ENERGY;
+            }
+
+            boolean behaving = activity.initialized() && (moved
+                    || now - recent.mine() <= RECENT_ACTION_WINDOW
+                    || now - recent.attack() <= RECENT_ACTION_WINDOW);
+            int activeSeconds = behaving ? activity.activeSeconds() + 1 : 0;
+            int rewards = activity.rewardDay() == day ? activity.rewardsToday() : 0;
+            if (activeSeconds >= ACTIVITY_REWARD_SECONDS && rewards < ACTIVITY_REWARD_CAP) {
+                dMood += ACTIVITY_REWARD_MOOD;
+                activeSeconds = 0;
+                rewards++;
+            }
+            ACTIVITY.put(uuid, new Activity(player.getX(), player.getZ(), true,
+                    sedentary, activeSeconds, rewards, day));
+        }
+
         add(player, dMood, dAnxiety, dEnergy, dSleep);
     }
 
@@ -227,6 +289,10 @@ public final class MindSimulator {
         }
         if (player.getFoodData().getFoodLevel() < 6) {
             mask |= MindFactor.HUNGRY.bit();
+        }
+        Activity activity = ACTIVITY.get(player.getUUID());
+        if (activity != null && activity.sedentarySeconds() >= SEDENTARY_SECONDS) {
+            mask |= MindFactor.SEDENTARY.bit();
         }
         if (player.isSprinting()) {
             mask |= MindFactor.SPRINTING.bit();
@@ -314,7 +380,15 @@ public final class MindSimulator {
         if (!event.getItem().has(DataComponents.FOOD)) {
             return;
         }
-        add(player, EAT_MOOD, -EAT_ANXIETY, EAT_ENERGY, 0.0F);
+        // 抑郁时活动收益减半；快感缺失时进食的满足感再打对折。
+        float scale = 1.0F;
+        if (isMddActive(player)) {
+            scale *= MDD_ACTIVITY_PENALTY;
+        }
+        if (SymptomManager.active(player).contains(Symptom.ANHEDONIA)) {
+            scale *= ANHEDONIA_PENALTY;
+        }
+        add(player, EAT_MOOD * scale, -EAT_ANXIETY * scale, EAT_ENERGY * scale, 0.0F);
     }
 
     public static void onWakeUp(PlayerWakeUpEvent event) {
@@ -324,11 +398,14 @@ public final class MindSimulator {
         long now = player.level().getGameTime();
         RECENT.compute(player.getUUID(), (uuid, old) -> (old == null ? Recent.empty() : old).withWake(now));
         MindData data = player.getData(MindAttachments.MIND);
+        boolean earlyWake = SymptomManager.active(player).contains(Symptom.EARLY_WAKE);
+        float sleepRecovery = earlyWake ? 55.0F : WAKE_SLEEP;
+        float energyGain = earlyWake ? WAKE_ENERGY * 0.5F : WAKE_ENERGY;
         player.setData(MindAttachments.MIND, new MindData(
                 MindAttribute.MOOD.clamp(data.mood() + WAKE_MOOD),
                 MindAttribute.ANXIETY.clamp(data.anxiety() - WAKE_ANXIETY),
-                MindAttribute.ENERGY.clamp(data.energy() + WAKE_ENERGY),
-                MindAttribute.SLEEP.clamp(Math.max(data.sleep(), WAKE_SLEEP))));
+                MindAttribute.ENERGY.clamp(data.energy() + energyGain),
+                MindAttribute.SLEEP.clamp(Math.max(data.sleep(), sleepRecovery))));
     }
 
     /** 死亡惩罚：重生后心境下降、焦虑上升。 */
@@ -339,6 +416,7 @@ public final class MindSimulator {
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         RECENT.remove(event.getEntity().getUUID());
         KILLS.remove(event.getEntity().getUUID());
+        ACTIVITY.remove(event.getEntity().getUUID());
     }
 
     private static void add(ServerPlayer player, float mood, float anxiety, float energy, float sleep) {
@@ -353,6 +431,10 @@ public final class MindSimulator {
     private static boolean isNight(ServerPlayer player) {
         long time = player.level().getDayTime() % 24000L;
         return time >= 13000L && time < 23000L;
+    }
+
+    private static boolean isMddActive(ServerPlayer player) {
+        return DiseaseTicker.state(player, DiseaseId.MDD).load() >= MDD_ACTIVE_THRESHOLD;
     }
 
     private static boolean hasHostileNearby(ServerPlayer player) {

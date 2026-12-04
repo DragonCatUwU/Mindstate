@@ -1,8 +1,13 @@
 package com.mindstate.symptom;
 
 import com.mindstate.MindAttachments;
+import com.mindstate.MindData;
 import com.mindstate.MindNetwork;
 import com.mindstate.Mindstate;
+import com.mindstate.disease.DiseaseId;
+import com.mindstate.disease.DiseasePhase;
+import com.mindstate.disease.DiseaseState;
+import com.mindstate.disease.DiseaseTicker;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -66,13 +71,24 @@ public final class SymptomManager {
 
         if (now >= NEXT_CHECK.getOrDefault(id, 0L)) {
             NEXT_CHECK.put(id, now + CHECK_INTERVAL_TICKS);
-            float anxiety = player.getData(MindAttachments.MIND).anxiety();
-            if (anxiety >= THRESHOLD && active.size() < MAX_ACTIVE) {
+            MindData mind = player.getData(MindAttachments.MIND);
+            float anxiety = mind.anxiety();
+            DiseaseState mdd = DiseaseTicker.state(player, DiseaseId.MDD);
+            boolean anxietyActive = anxiety >= THRESHOLD && active.size() < MAX_ACTIVE;
+            boolean depressionActive = !anxietyActive && active.size() < MAX_ACTIVE
+                    && mdd.load() >= THRESHOLD
+                    && mdd.phase() != DiseasePhase.SUSCEPTIBLE
+                    && mdd.phase() != DiseasePhase.REMISSION;
+            if (anxietyActive || depressionActive) {
                 boolean overdue = now - LAST_SYMPTOM_END.getOrDefault(id, now - MAX_GAP_TICKS) >= MAX_GAP_TICKS;
-                float strain = Math.min(1.0F, (anxiety - THRESHOLD) / 40.0F);
-                float chance = MIN_TRIGGER_CHANCE + (MAX_TRIGGER_CHANCE - MIN_TRIGGER_CHANCE) * strain;
+                float strain = anxietyActive
+                        ? Math.min(1.0F, (anxiety - THRESHOLD) / 40.0F)
+                        : Math.min(1.0F, (mdd.load() - THRESHOLD) / 40.0F);
+                float chance = anxietyActive
+                        ? MIN_TRIGGER_CHANCE + (MAX_TRIGGER_CHANCE - MIN_TRIGGER_CHANCE) * strain
+                        : 0.7F;
                 if (overdue || RANDOM.nextFloat() <= chance) {
-                    Symptom pick = pick(active);
+                    Symptom pick = pick(active, anxietyActive, depressionActive);
                     if (pick != null) {
                         long end = now + DURATION_MIN_TICKS + RANDOM.nextInt(DURATION_MAX_TICKS - DURATION_MIN_TICKS + 1);
                         active.add(new Active(pick, end));
@@ -133,10 +149,10 @@ public final class SymptomManager {
         return changed;
     }
 
-    private static Symptom pick(List<Active> active) {
+    private static Symptom pick(List<Active> active, boolean anxietyPool, boolean depressionPool) {
         int total = 0;
         for (Symptom symptom : Symptom.values()) {
-            if (!contains(active, symptom)) {
+            if (eligible(active, symptom, anxietyPool, depressionPool)) {
                 total += symptom.baseWeight();
             }
         }
@@ -145,7 +161,7 @@ public final class SymptomManager {
         }
         int roll = RANDOM.nextInt(total);
         for (Symptom symptom : Symptom.values()) {
-            if (contains(active, symptom)) {
+            if (!eligible(active, symptom, anxietyPool, depressionPool)) {
                 continue;
             }
             roll -= symptom.baseWeight();
@@ -154,6 +170,17 @@ public final class SymptomManager {
             }
         }
         return null;
+    }
+
+    private static boolean eligible(List<Active> active, Symptom symptom,
+                                    boolean anxietyPool, boolean depressionPool) {
+        if (contains(active, symptom)) {
+            return false;
+        }
+        return switch (symptom.group()) {
+            case ANXIETY -> anxietyPool;
+            case DEPRESSION -> depressionPool;
+        };
     }
 
     private static boolean contains(List<Active> active, Symptom symptom) {
@@ -182,6 +209,11 @@ public final class SymptomManager {
                 addModifier(player, Attributes.BLOCK_BREAK_SPEED, "symptom_break_speed", -0.2);
                 addModifier(player, Attributes.ATTACK_SPEED, "symptom_attack_speed", -0.2);
             }
+            case RETARDATION -> {
+                addModifier(player, Attributes.MOVEMENT_SPEED, "symptom_retardation_speed", -0.15);
+                addModifier(player, Attributes.BLOCK_BREAK_SPEED, "symptom_retardation_break", -0.2);
+                addModifier(player, Attributes.ATTACK_SPEED, "symptom_retardation_attack", -0.2);
+            }
             default -> {}
         }
     }
@@ -192,6 +224,11 @@ public final class SymptomManager {
             case EFFICIENCY_DOWN -> {
                 removeModifier(player, Attributes.BLOCK_BREAK_SPEED, "symptom_break_speed");
                 removeModifier(player, Attributes.ATTACK_SPEED, "symptom_attack_speed");
+            }
+            case RETARDATION -> {
+                removeModifier(player, Attributes.MOVEMENT_SPEED, "symptom_retardation_speed");
+                removeModifier(player, Attributes.BLOCK_BREAK_SPEED, "symptom_retardation_break");
+                removeModifier(player, Attributes.ATTACK_SPEED, "symptom_retardation_attack");
             }
             default -> {}
         }

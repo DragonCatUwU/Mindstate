@@ -3,6 +3,7 @@ package com.mindstate.client;
 import com.mindstate.symptom.Symptom;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -16,6 +17,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  */
 public final class ClientSymptoms {
     private static int heartbeatTicks;
+    private static int ruminationTicks;
 
     /** 解离的摄影机缓动：强度 0..1 淡入淡出，避免症状开始/结束时瞬间跳变。 */
     private static float dissociation;
@@ -108,6 +110,18 @@ public final class ClientSymptoms {
     }
 
     public static void onClientTick(ClientTickEvent.Post event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        // 反刍思维：抑郁发作时每隔 30 秒弹一句内心独白（仅客户端本地提示）。
+        if (ClientMind.hasSymptom(Symptom.RUMINATION)) {
+            if (++ruminationTicks % 600 == 0 && minecraft.player != null) {
+                int line = 1 + minecraft.player.getRandom().nextInt(3);
+                minecraft.player.displayClientMessage(
+                        Component.translatable("rumination.mindstate." + line), true);
+            }
+        } else {
+            ruminationTicks = 0;
+        }
+
         if (!ClientMind.hasSymptom(Symptom.PALPITATIONS)) {
             heartbeatTicks = 0;
             return;

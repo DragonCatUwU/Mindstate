@@ -50,7 +50,7 @@ public class Mindstate {
     private static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             MindNetwork.send(player, player.getData(MindAttachments.MIND));
-            MindNetwork.sendDisease(player, DiseaseTicker.state(player));
+            MindNetwork.sendDiseases(player);
             MindNetwork.sendSymptoms(player, 0);
         }
     }
@@ -73,7 +73,7 @@ public class Mindstate {
         DiseaseTicker.tick(player);
         SymptomManager.tick(player);
         MindNetwork.send(player, player.getData(MindAttachments.MIND));
-        MindNetwork.sendDisease(player, DiseaseTicker.state(player));
+        MindNetwork.sendDiseases(player);
     }
 
     private static void onClone(PlayerEvent.Clone event) {

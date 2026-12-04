@@ -1,8 +1,13 @@
 package com.mindstate;
 
+import com.mindstate.disease.DiseaseAttachments;
+import com.mindstate.disease.DiseasePhase;
+import com.mindstate.disease.DiseaseProfile;
 import com.mindstate.disease.DiseaseState;
 import com.mindstate.disease.SyncDiseasePayload;
 import com.mindstate.symptom.SyncSymptomPayload;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -35,8 +40,18 @@ public final class MindNetwork {
         PacketDistributor.sendToPlayer(player, SyncMindPayload.of(data, factors));
     }
 
-    public static void sendDisease(ServerPlayer player, DiseaseState state) {
-        PacketDistributor.sendToPlayer(player, SyncDiseasePayload.of(state));
+    /** 把所有非空病情打包发一次。 */
+    public static void sendDiseases(ServerPlayer player) {
+        List<SyncDiseasePayload.Entry> entries = new ArrayList<>();
+        for (DiseaseProfile profile : DiseaseProfile.ALL) {
+            DiseaseState state = player.getData(DiseaseAttachments.DISEASES).get(profile.id());
+            if (state.phase() == DiseasePhase.SUSCEPTIBLE && state.load() <= 0.01F) {
+                continue;
+            }
+            entries.add(new SyncDiseasePayload.Entry(profile.id(), state.load(),
+                    (byte) state.phase().ordinal(), state.diagnosed()));
+        }
+        PacketDistributor.sendToPlayer(player, new SyncDiseasePayload(entries));
     }
 
     public static void sendSymptoms(ServerPlayer player, int mask) {

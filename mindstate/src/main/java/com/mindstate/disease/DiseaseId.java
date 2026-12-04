@@ -2,9 +2,10 @@ package com.mindstate.disease;
 
 import com.mojang.serialization.Codec;
 
-/** 疾病 ID。首版只有 GAD，后续加失眠/抑郁/双相时在此扩列。 */
+/** 疾病 ID。首版 GAD，v0.5.3 加抑郁；后续失眠/双相在此扩列。 */
 public enum DiseaseId {
-    GAD("gad", "disease.mindstate.gad");
+    GAD("gad", "disease.mindstate.gad"),
+    MDD("mdd", "disease.mindstate.mdd");
 
     public static final Codec<DiseaseId> CODEC =
             Codec.STRING.xmap(DiseaseId::valueOf, DiseaseId::name);

@@ -3,13 +3,17 @@ package com.mindstate.client;
 import com.mindstate.MindAttribute;
 import com.mindstate.MindData;
 import com.mindstate.SyncMindPayload;
+import com.mindstate.disease.DiseaseId;
 import com.mindstate.disease.DiseasePhase;
 import com.mindstate.disease.SyncDiseasePayload;
 import com.mindstate.symptom.Symptom;
 import com.mindstate.symptom.SyncSymptomPayload;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
 
 /**
- * 客户端缓存的四属性当前值与当前生效的行为/环境因素。
+ * 客户端缓存的四属性当前值、当前生效的行为/环境因素、各疾病展示状态与症状掩码。
  *
  * <p>payload 处理器默认跑在主线程，HUD 渲染也在主线程，因此直接静态字段即可。
  */
@@ -21,10 +25,10 @@ public final class ClientMind {
     private static int factors = 0;
     private static boolean synced = false;
 
-    private static float diseaseLoad = 0.0F;
-    private static int diseasePhaseOrdinal = -1;
-    private static boolean diseaseDiagnosed = false;
-    private static boolean diseaseSynced = false;
+    /** 单个疾病的展示缓存。 */
+    public record ClientDisease(float load, DiseasePhase phase, boolean diagnosed) {}
+
+    private static Map<DiseaseId, ClientDisease> diseases = Map.of();
 
     private static int symptomMask = 0;
 
@@ -40,10 +44,16 @@ public final class ClientMind {
     }
 
     public static void accept(SyncDiseasePayload payload) {
-        diseaseLoad = payload.load();
-        diseasePhaseOrdinal = payload.phase();
-        diseaseDiagnosed = payload.diagnosed();
-        diseaseSynced = true;
+        Map<DiseaseId, ClientDisease> next = new EnumMap<>(DiseaseId.class);
+        DiseasePhase[] phases = DiseasePhase.values();
+        for (SyncDiseasePayload.Entry entry : payload.entries()) {
+            int ordinal = entry.phase();
+            DiseasePhase phase = ordinal >= 0 && ordinal < phases.length ? phases[ordinal] : null;
+            if (phase != null) {
+                next.put(entry.id(), new ClientDisease(entry.load(), phase, entry.diagnosed()));
+            }
+        }
+        diseases = Collections.unmodifiableMap(next);
     }
 
     public static void accept(SyncSymptomPayload payload) {
@@ -63,25 +73,12 @@ public final class ClientMind {
         return symptomMask;
     }
 
-    public static boolean diseaseSynced() {
-        return diseaseSynced;
+    public static ClientDisease disease(DiseaseId id) {
+        return diseases.get(id);
     }
 
-    public static float diseaseLoad() {
-        return diseaseLoad;
-    }
-
-    public static boolean diseaseDiagnosed() {
-        return diseaseDiagnosed;
-    }
-
-    /** 未同步过时返回 null；序号越界按 null 处理，避免网络异常导致渲染崩溃。 */
-    public static DiseasePhase diseasePhase() {
-        DiseasePhase[] phases = DiseasePhase.values();
-        if (diseasePhaseOrdinal < 0 || diseasePhaseOrdinal >= phases.length) {
-            return null;
-        }
-        return phases[diseasePhaseOrdinal];
+    public static Map<DiseaseId, ClientDisease> diseases() {
+        return diseases;
     }
 
     /** 行为/环境因素位掩码（见 MindFactor）。 */
