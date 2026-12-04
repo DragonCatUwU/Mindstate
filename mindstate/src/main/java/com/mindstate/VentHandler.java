@@ -4,6 +4,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import com.mindstate.disease.DiseaseId;
+import com.mindstate.disease.DiseaseTicker;
 import com.mindstate.symptom.Symptom;
 import com.mindstate.symptom.SymptomManager;
 
@@ -29,7 +31,11 @@ public final class VentHandler {
     private static final int MIN_RELIEF = 4;
     private static final int MAX_RELIEF = 15;
 
+    /** 抑郁发作时不自主释放的间隔：30 秒，即每分钟最多 2 次。 */
+    private static final int INVOLUNTARY_INTERVAL_TICKS = 30 * 20;
+
     private static final Map<UUID, Long> LAST_VENT = new HashMap<>();
+    private static final Map<UUID, Long> LAST_INVOLUNTARY = new HashMap<>();
 
     private VentHandler() {}
 
@@ -67,6 +73,42 @@ public final class VentHandler {
 
     public static boolean isVentItem(ItemStack stack) {
         return stack.is(ItemTags.SWORDS) || stack.is(Items.SHEARS) || stack.is(Items.FLINT_AND_STEEL);
+    }
+
+    /** 每 20 tick 调用：抑郁发作（负荷 ≥60）时不由自主地释放一次，无视解离与手持物要求，降压减半。 */
+    public static void involuntaryTick(ServerPlayer player) {
+        if (DiseaseTicker.state(player, DiseaseId.MDD).load() < MddDebuff.ACTIVE_LOAD) {
+            return;
+        }
+        long now = player.level().getGameTime();
+        long last = LAST_INVOLUNTARY.getOrDefault(player.getUUID(), 0L);
+        if (now - last < INVOLUNTARY_INTERVAL_TICKS) {
+            return;
+        }
+        MindData data = player.getData(MindAttachments.MIND);
+        if (data.anxiety() <= 0.0F) {
+            return;
+        }
+
+        int relief = (MIN_RELIEF + player.getRandom().nextInt(MAX_RELIEF - MIN_RELIEF + 1)) / 2;
+        if (relief <= 0) {
+            return;
+        }
+        MindData next = data.with(MindAttribute.ANXIETY, Mth.clamp(data.anxiety() - relief, 0.0F, 100.0F));
+        player.setData(MindAttachments.MIND, next);
+        MindNetwork.send(player, next);
+        LAST_INVOLUNTARY.put(player.getUUID(), now);
+
+        player.swing(InteractionHand.MAIN_HAND);
+        player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 0.7F, 1.0F);
+        player.displayClientMessage(Component.translatable("vent.mindstate.involuntary", relief), true);
+    }
+
+    /** 登出时清理冷却记录。 */
+    public static void forget(UUID playerId) {
+        LAST_VENT.remove(playerId);
+        LAST_INVOLUNTARY.remove(playerId);
     }
 
     private static SoundEvent soundFor(ItemStack stack) {

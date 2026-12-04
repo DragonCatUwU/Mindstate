@@ -17,7 +17,6 @@ public enum Symptom implements StringRepresentable {
     TREMOR("tremor", 45, Group.ANXIETY),
     DISSOCIATION("dissociation", 80, Group.ANXIETY),
     ANHEDONIA("anhedonia", 70, Group.DEPRESSION),
-    RETARDATION("retardation", 60, Group.DEPRESSION),
     EARLY_WAKE("early_wake", 50, Group.DEPRESSION),
     DESPAIR("despair", 80, Group.DEPRESSION),
     RUMINATION("rumination", 60, Group.DEPRESSION);
@@ -62,7 +61,7 @@ public enum Symptom implements StringRepresentable {
     /** 需要客户端渲染的症状；其余由服务端属性修饰符或进食逻辑实现。 */
     public boolean visual() {
         return switch (this) {
-            case MOVEMENT_SLOW, EFFICIENCY_DOWN, ANHEDONIA, RETARDATION, EARLY_WAKE -> false;
+            case MOVEMENT_SLOW, EFFICIENCY_DOWN, ANHEDONIA, EARLY_WAKE -> false;
             default -> true;
         };
     }

@@ -209,11 +209,6 @@ public final class SymptomManager {
                 addModifier(player, Attributes.BLOCK_BREAK_SPEED, "symptom_break_speed", -0.2);
                 addModifier(player, Attributes.ATTACK_SPEED, "symptom_attack_speed", -0.2);
             }
-            case RETARDATION -> {
-                addModifier(player, Attributes.MOVEMENT_SPEED, "symptom_retardation_speed", -0.15);
-                addModifier(player, Attributes.BLOCK_BREAK_SPEED, "symptom_retardation_break", -0.2);
-                addModifier(player, Attributes.ATTACK_SPEED, "symptom_retardation_attack", -0.2);
-            }
             default -> {}
         }
     }
@@ -224,11 +219,6 @@ public final class SymptomManager {
             case EFFICIENCY_DOWN -> {
                 removeModifier(player, Attributes.BLOCK_BREAK_SPEED, "symptom_break_speed");
                 removeModifier(player, Attributes.ATTACK_SPEED, "symptom_attack_speed");
-            }
-            case RETARDATION -> {
-                removeModifier(player, Attributes.MOVEMENT_SPEED, "symptom_retardation_speed");
-                removeModifier(player, Attributes.BLOCK_BREAK_SPEED, "symptom_retardation_break");
-                removeModifier(player, Attributes.ATTACK_SPEED, "symptom_retardation_attack");
             }
             default -> {}
         }

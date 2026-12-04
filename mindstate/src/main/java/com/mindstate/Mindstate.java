@@ -58,6 +58,8 @@ public class Mindstate {
     private static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             SymptomManager.clear(player);
+            MddDebuff.clear(player);
+            VentHandler.forget(player.getUUID());
         }
     }
 
@@ -72,6 +74,8 @@ public class Mindstate {
         MindSimulator.tick(player);
         DiseaseTicker.tick(player);
         SymptomManager.tick(player);
+        MddDebuff.tick(player);
+        VentHandler.involuntaryTick(player);
         MindNetwork.send(player, player.getData(MindAttachments.MIND));
         MindNetwork.sendDiseases(player);
     }

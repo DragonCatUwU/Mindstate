@@ -72,6 +72,7 @@
   "command.mindstate.reset": "Reset the condition data of %s",
   "command.mindstate.dayskip": "Skipped %s treatment days",
   "vent.mindstate.released": "You let it out (stress -%s)",
+  "vent.mindstate.involuntary": "You vent without meaning to (stress -%s)",
   "vent.mindstate.locked": "Only during dissociation can this release ease the stress",
   "rumination.mindstate.1": "Nothing feels worth doing...",
   "rumination.mindstate.2": "Maybe nothing I do matters.",

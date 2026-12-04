@@ -72,6 +72,7 @@
   "command.mindstate.reset": "已重置 %s 的病情数据",
   "command.mindstate.dayskip": "快进 %s 个治疗日",
   "vent.mindstate.released": "你用力释放了一下（压力 -%s）",
+  "vent.mindstate.involuntary": "你不由自主地发泄了一下（压力 -%s）",
   "vent.mindstate.locked": "只有解离发作时，这种释放才压得住压力",
   "rumination.mindstate.1": "一切都没什么意思……",
   "rumination.mindstate.2": "是不是我做什么都没用。",

@@ -1,5 +1,6 @@
 package com.mindstate.client;
 
+import com.mindstate.disease.DiseaseId;
 import com.mindstate.symptom.Symptom;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -18,6 +19,9 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 public final class ClientSymptoms {
     private static int heartbeatTicks;
     private static int ruminationTicks;
+
+    /** 抑郁发作时的摄影机迟滞强度（视角动作降低 40%）。 */
+    private static float mddLag;
 
     /** 解离的摄影机缓动：强度 0..1 淡入淡出，避免症状开始/结束时瞬间跳变。 */
     private static float dissociation;
@@ -43,20 +47,26 @@ public final class ClientSymptoms {
         } else {
             dissociation = Math.max(0.0F, dissociation - dt * 2.0F);
         }
-        if (dissociation > 0.001F) {
+        // 抑郁发作：视角动作整体降低 40%，用固定的摄影机迟滞表现。
+        boolean mddActive = ClientMind.disease(DiseaseId.MDD) != null
+                && ClientMind.disease(DiseaseId.MDD).load() >= 60.0F;
+        float mddTarget = mddActive ? 0.4F : 0.0F;
+        mddLag += (mddTarget - mddLag) * Math.min(1.0F, dt * 2.0F);
+        float lag = Math.max(dissociation, mddLag);
+        if (lag > 0.001F) {
             if (!cameraInit) {
                 cameraInit = true;
                 smoothYaw = yaw;
                 smoothPitch = pitch;
             }
-            float k = 3.0F + 2.5F * dissociation;
+            float k = 3.0F + 2.5F * lag;
             float alpha = 1.0F - (float) Math.exp(-k * dt);
             smoothYaw += Mth.wrapDegrees(yaw - smoothYaw) * alpha;
             smoothPitch += (pitch - smoothPitch) * alpha;
 
             // 电影摄影机式缓动：只做"跟随延迟"，不加任何持续漂移——不转视角时画面完全静止。
-            yaw += (smoothYaw - yaw) * dissociation;
-            pitch += (smoothPitch - pitch) * dissociation;
+            yaw += (smoothYaw - yaw) * lag;
+            pitch += (smoothPitch - pitch) * lag;
         } else {
             cameraInit = false;
         }
