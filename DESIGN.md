@@ -860,4 +860,15 @@ Piru 编辑器团队、公开同行评议文献、dose.wiki、substance.wiki、P
 
 ---
 
+## 版本与发布记录
+
+### v0.0.1 — 首个公开预览版（2026-12-04）
+
+- 版本号统一：`gradle.properties` 的 `mod_version=0.0.1`（此前构建产物沿用脚手架默认的 0.1.0），许可证改为 MIT（`mod_license=MIT`，仓库根目录新增 `LICENSE`），作者 `Mindstate Dev`。
+- 代码内容与 v0.6.1（提交 579548b）一致，未改动玩法逻辑；本版本仅做发布整理。
+- 仓库根目录新增 `README.md`、`CHANGELOG.md`；`mindstate/docs/screenshots/` 收录 HUD 截图。
+- 发布产物：`mindstate-0.0.1.jar`；源码通过 git 标签 `v0.0.1` 标记。
+
+---
+
 *本文档为构思稿，所有药理数据进入实现前必须按 §23 的规则对照 A 级来源复核。*
